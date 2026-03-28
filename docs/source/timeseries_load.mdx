@@ -1,0 +1,233 @@
+# Load time series data
+
+A time series dataset is a collection of data points indexed in time order, commonly used for storing sensor readings, financial data, weather measurements, and other temporal data. Time series data typically includes timestamps and one or more measured values that change over time.
+
+This guide will show you how to load time series data from:
+
+- TsFile files
+
+## TsFile files
+
+[TsFile](https://tsfile.apache.org/) is an IoT-native time series file format optimized for storing and querying time series data. It provides high compression ratios (up to 90% better than CSV) and fast query performance (2-10x faster than CSV), making it ideal for IoT sensor data, industrial monitoring, and large-scale time series analysis.
+
+To load TsFile files, you'll need to install the `tsfile` package first:
+
+```bash
+pip install datasets[tsfile]
+```
+
+Loading TsFile files with 🤗 Datasets follows the same pattern as other formats:
+
+```py
+>>> from datasets import load_dataset
+>>> dataset = load_dataset("tsfile", data_files="data.tsfile")
+```
+
+To load more than one TsFile, pass them as a list:
+
+```py
+>>> dataset = load_dataset("tsfile", data_files=["file1.tsfile", "file2.tsfile"])
+```
+
+You can also map specific TsFile files to train and test splits:
+
+```py
+>>> dataset = load_dataset("tsfile", data_files={"train": "train.tsfile", "test": "test.tsfile"})
+```
+
+### Loading modes
+
+The TsFile loader supports two modes for data representation:
+
+**Flat mode (default)**: Each row represents a single data point with columns `timestamp`, `device`, `sensor`, and `value`. This mode is useful when you want to filter specific sensors or work with individual data points.
+
+```py
+>>> dataset = load_dataset("tsfile", data_files="data.tsfile", mode="flat")
+>>> print(dataset[0])
+{'timestamp': 1609459200000, 'device': 'sensor_node_1', 'sensor': 'temperature', 'value': 23.5}
+```
+
+**Device mode**: Each row contains all sensors for a device at a given timestamp, making it easier to correlate multiple sensors from the same device.
+
+```py
+>>> dataset = load_dataset("tsfile", data_files="data.tsfile", mode="device")
+>>> print(dataset.column_names)
+['timestamp', 'device', 'temperature', 'humidity', 'pressure']
+>>> print(dataset[0])
+{'timestamp': 1609459200000, 'device': 'sensor_node_1', 'temperature': 23.5, 'humidity': 45.0, 'pressure': 1013.25}
+```
+
+### Time range filtering
+
+One of the key benefits of TsFile is efficient time range filtering. You can filter data by timestamp range to load only the data you need:
+
+```py
+# Filter by Unix timestamp (milliseconds since epoch)
+>>> dataset = load_dataset(
+...     "tsfile",
+...     data_files="data.tsfile",
+...     start_time=1609459200000,  # 2021-01-01 00:00:00 UTC
+...     end_time=1609545600000     # 2021-01-02 00:00:00 UTC
+... )
+
+# Filter by ISO format
+>>> dataset = load_dataset(
+...     "tsfile",
+...     data_files="data.tsfile",
+...     start_time="2021-01-01T00:00:00Z",
+...     end_time="2021-01-02T00:00:00Z"
+... )
+```
+
+### Device and sensor filtering
+
+TsFile supports organizing data by devices and sensors, which is common in IoT scenarios. You can filter specific devices or sensors at load time:
+
+```py
+# Filter specific devices
+>>> dataset = load_dataset(
+...     "tsfile",
+...     data_files="data.tsfile",
+...     device_filter=["sensor_node_1", "sensor_node_2"]
+... )
+
+# Filter specific sensors
+>>> dataset = load_dataset(
+...     "tsfile",
+...     data_files="data.tsfile",
+...     sensor_filter=["temperature", "humidity"]
+... )
+
+# Combine filters
+>>> dataset = load_dataset(
+...     "tsfile",
+...     data_files="data.tsfile",
+...     device_filter=["sensor_node_1"],
+...     sensor_filter=["temperature"],
+...     start_time="2021-01-01T00:00:00Z",
+...     end_time="2021-01-02T00:00:00Z"
+... )
+```
+
+### Batch size control
+
+For large time series files, you can control the batch size to manage memory usage:
+
+```py
+>>> dataset = load_dataset("tsfile", data_files="data.tsfile", batch_size=10000)
+```
+
+### Data types
+
+The TsFile format supports the following data types, which are automatically mapped to Hugging Face Datasets types:
+
+| TsFile Type | Dataset Type | Description |
+|-------------|--------------|-------------|
+| INT64 | int64 | 64-bit integer |
+| FLOAT | float64 | 64-bit floating point |
+| DOUBLE | float64 | 64-bit floating point |
+| TEXT | string | Text/string data |
+| BOOLEAN | bool | Boolean values |
+
+### Example: IoT sensor data analysis
+
+Here's a complete example of loading and analyzing IoT sensor data:
+
+```py
+from datasets import load_dataset
+import pandas as pd
+
+# Load sensor data with time and device filtering
+dataset = load_dataset(
+    "tsfile",
+    data_files="iot_sensors.tsfile",
+    device_filter=["sensor_node_1"],
+    sensor_filter=["temperature", "humidity"],
+    start_time="2024-01-01T00:00:00Z",
+    end_time="2024-01-31T23:59:59Z",
+    split="train"
+)
+
+# Convert to pandas for analysis
+df = dataset.to_pandas()
+
+# Calculate daily averages
+df['datetime'] = pd.to_datetime(df['timestamp'], unit='ms')
+df['date'] = df['datetime'].dt.date
+daily_avg = df.groupby(['date', 'sensor'])['value'].mean()
+print(daily_avg)
+
+# Find correlation between temperature and humidity
+# First pivot the data for easier correlation analysis
+pivot_df = df.pivot_table(
+    index=['timestamp'],
+    columns='sensor',
+    values='value',
+    aggfunc='first'
+).reset_index()
+
+correlation = pivot_df['temperature'].corr(pivot_df['humidity'])
+print(f"Temperature-Humidity correlation: {correlation:.3f}")
+```
+
+### Example: Multi-sensor correlation with device mode
+
+When you need to analyze relationships between different sensors from the same device, use device mode:
+
+```py
+from datasets import load_dataset
+
+# Load in device mode for multi-sensor analysis
+dataset = load_dataset(
+    "tsfile",
+    data_files="multi_sensor.tsfile",
+    mode="device",
+    device_filter=["sensor_node_1"],
+    split="train"
+)
+
+# Each row has all sensors at a timestamp
+df = dataset.to_pandas()
+
+# Calculate correlation between all sensors
+correlation_matrix = df[['temperature', 'humidity', 'pressure']].corr()
+print(correlation_matrix)
+```
+
+### Performance tips
+
+1. **Use time filtering**: TsFile's internal indexing makes time range queries very efficient. Always use `start_time` and `end_time` when you only need a subset of data.
+
+2. **Filter devices and sensors**: If you only need specific devices or sensors, use `device_filter` and `sensor_filter` to reduce memory usage.
+
+3. **Choose the right mode**: Use "flat" mode for simple filtering and per-sensor analysis. Use "device" mode when you need to correlate multiple sensors from the same device.
+
+4. **Adjust batch size**: For very large files, adjust `batch_size` based on available memory.
+
+### Creating TsFile datasets
+
+To create your own TsFile datasets, use the `tsfile` Python package:
+
+```py
+import tsfile
+
+# Create a TsFile
+with tsfile.write("my_data.tsfile") as writer:
+    # Register time series for each device and sensor
+    writer.register_timeseries("device1", "temperature", "FLOAT")
+    writer.register_timeseries("device1", "humidity", "FLOAT")
+
+    # Write data points
+    for ts in range(1000, 5000, 1000):  # timestamps in milliseconds
+        writer.write("device1", "temperature", ts, 20.0 + ts / 1000)
+        writer.write("device1", "humidity", ts, 50.0 + ts / 500)
+
+# Load with 🤗 Datasets
+dataset = load_dataset("tsfile", data_files="my_data.tsfile")
+```
+
+### References
+
+- [Apache TsFile Documentation](https://tsfile.apache.org/)
+- [TsFile GitHub Repository](https://github.com/apache/tsfile)
+- [TsFile Python API](https://tsfile.apache.org/python/)
